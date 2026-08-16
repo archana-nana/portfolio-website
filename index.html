@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="Alex Morgan is a product designer and frontend developer creating clear, high-converting digital experiences." />
+    <title>Alex Morgan | Product Designer Portfolio</title>
+  
+    <!-- GenMB Capabilities START -->
+    <script>
+// GenMB contact-form SDK (Capability)
+(function() {
+/**
+ * GenMB Contact Form SDK (Connector)
+ * Submit contact form messages that get emailed to the app owner.
+ * Build your own contact form UI.
+ *
+ * Available at window.genmb.contactForm:
+ *   window.genmb.contactForm.submit({ name, email, subject?, message })
+ */
+
+class GenMBContactForm {
+  constructor(config) {
+    if (!config.appId) {
+      throw new Error('GenMBContactForm: appId is required')
+    }
+    this.appId = config.appId
+    this.baseUrl = (config.baseUrl || '').replace(/\/$/, '')
+  }
+
+  /**
+   * Submit a contact form message. Emails are sent to the app owner.
+   * @param {Object} data
+   * @param {string} data.name - Sender name (1-200 chars, required)
+   * @param {string} data.email - Sender email (valid email, required)
+   * @param {string} [data.subject] - Subject line (0-500 chars, optional)
+   * @param {string} data.message - Message body (1-5000 chars, required)
+   * @returns {Promise<{ success: boolean }>}
+   */
+  async submit(data) {
+    if (!data || !data.name || !data.email || !data.message) {
+      throw new Error('Missing required fields: name, email, message')
+    }
+
+    var emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+    if (!emailRegex.test(data.email)) {
+      throw new Error('Invalid email address')
+    }
+
+    var controller = new AbortController()
+    var timer = setTimeout(function () { controller.abort() }, 30000)
+
+    var res
+    try {
+      res = await fetch(this.baseUrl + '/api/contact/submit', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          appId: this.appId,
+          name: data.name.trim(),
+          email: data.email.trim(),
+          subject: (data.subject || '').trim(),
+          message: data.message.trim()
+        }),
+        signal: controller.signal
+      })
+    } catch (err) {
+      clearTimeout(timer)
+      if (err.name === 'AbortError') throw new Error('Request timed out')
+      throw err
+    }
+    clearTimeout(timer)
+
+    var json = await res.json()
+
+    if (!res.ok || !json.success) {
+      throw new Error(json.error || 'Failed to submit contact form')
+    }
+
+    return { success: true }
+  }
+
+  // Backward-compat stubs (old widget API — no-op)
+  open() {}
+  close() {}
+  toggle() {}
+  setTheme() {}
+}
+
+
+// Auto-initialize
+window.genmb = window.genmb || {};
+const config = {
+  "appId": "VSuwRUGiB84V"
+};
+window.genmb.contactForm = new GenMBContactForm(config);
+})();
+</script>
+    <script>
+// GenMB kv SDK (Capability)
+(function() {
+/**
+ * GenMB Key-Value Store SDK
+ * Zero-config key-value persistence for generated apps. No schema, no setup.
+ * Auto-injected at window.genmb.kv.
+ *
+ * Usage: window.genmb.kv.method()
+ *   .get(key)            — Read a value (resolves to null if the key is absent)
+ *   .set(key, value)     — Write/overwrite a value (any JSON-serializable value)
+ *   .delete(key)         — Remove a key (resolves to true if a key was removed)
+ *   .list(prefix?)       — List entries, optionally filtered by key prefix.
+ *                          Resolves to { data: [{ key, value }], total, limit, offset };
+ *                          the entries are in `result.data`.
+ *   .increment(key, by?) — Atomically add `by` (default 1) to a numeric value.
+ *                          Resolves to the new value.
+ *
+ * Keys are scoped to this app. Values are limited in size; oversized writes
+ * surface a friendly error rather than raw backend grammar.
+ */
+
+// Map any error string (raw or backend-friendly) to ONE plain sentence safe to
+// show a non-technical end user. The backend already returns friendly text, but
+// this is the last-mile guard for older deployments / unmapped cases so raw
+// Postgres grammar never reaches the UI.
+function _friendlyMsg(s) {
+  if (!s) return 'Something went wrong. Please try again.'
+  var t = String(s)
+  if (/too large|exceeds|payload too|value too/i.test(t)) return 'That is too big to save. Please use a smaller value.'
+  if (/too many|quota|limit reached|max keys/i.test(t)) return 'This app has reached its storage limit.'
+  if (/being set up|setting up/i.test(t)) return 'Setting things up. Please try again in a moment.'
+  if (/not a number|not numeric|cannot increment/i.test(t)) return "That value can't be counted. Please reset it first."
+  return t
+}
+
+class GenMBKeyValueStore {
+  constructor(config) {
+    if (!config.appId) {
+      throw new Error('GenMBKeyValueStore: appId is required')
+    }
+    this._base = (config.baseUrl || '/api/kv') + '/' + config.appId
+  }
+
+  get(key) {
+    // Read a single value. A missing key is a normal outcome, not an error:
+    // resolve to null so callers can `??` a default without try/catch.
+    // The router wraps the value in { value } (APIResponse envelope); unwrap so
+    // callers get the bare stored value the docstring/promptTemplate promise.
+    return this._request('GET', this._base + '/' + encodeURIComponent(key), null, true).then(function (d) {
+      return d == null ? null : d.value
+    })
+  }
+
+  set(key, value) {
+    return this._request('POST', this._base, { key: key, value: value })
+  }
+
+  delete(key) {
+    return this._request('DELETE', this._base + '/' + encodeURIComponent(key))
+  }
+
+  list(prefix) {
+    var qs = ''
+    var parts = []
+    if (prefix) parts.push('prefix=' + encodeURIComponent(prefix))
+    parts.push('limit=1000')
+    qs = '?' + parts.join('&')
+    return this._request('GET', this._base + qs)
+  }
+
+  increment(key, by) {
+    if (by === undefined) by = 1
+    // The router wraps the new count in { key, value }; unwrap to the bare
+    // number so callers get the new value the docstring/promptTemplate promise.
+    return this._request('POST', this._base + '/' + encodeURIComponent(key) + '/increment', { by: by }).then(function (d) {
+      return d.value
+    })
+  }
+
+  // NOTE: methods call this bound (this._request(...)), so it may reference
+  // `this`-free behavior via the captured args. Retry is a loop, not recursion.
+  // `nullOn404` lets get() treat an absent key as a resolved null rather than a
+  // throw, while every other method still surfaces a 404 as an error.
+  async _request(method, url, body, nullOn404) {
+    var attempt = 0
+    var provisionAttempt = 0
+    while (true) {
+      var controller = new AbortController()
+      var timer = setTimeout(function () { controller.abort() }, 30000)
+      try {
+        var options = {
+          method: method,
+          headers: { 'Content-Type': 'application/json' },
+          signal: controller.signal
+        }
+        if (body) {
+          options.body = JSON.stringify(body)
+        }
+        var res = await fetch(url, options)
+        clearTimeout(timer)
+        if (!res.ok) {
+          if (res.status === 404 && nullOn404) {
+            return null
+          }
+          // Retry transient server failures (5xx) with backoff. NEVER retry
+          // 4xx - a validation/size error never succeeds on replay.
+          if (res.status >= 500 && attempt < 2) {
+            attempt++
+            await new Promise(function (r) { setTimeout(r, 300 * attempt) })
+            continue
+          }
+          var errBody = null
+          try { errBody = await res.json() } catch (_) {}
+          // Deployed apps proxy raised backend exceptions through verbatim, so
+          // the message lands in `detail` (FastAPI default), not `error` (only
+          // the preview proxy maps detail->error). Read both or the friendly
+          // messages below never see the real text in prod.
+          var raw = (errBody && (errBody.error || errBody.detail)) || ('Request failed (HTTP ' + res.status + ')')
+          // Right after an app is generated the shared store may still be warming
+          // up. The backend returns "Setting things up"; wait and retry
+          // transparently so a non-technical user's first calls just work.
+          if (/being set up|setting up/i.test(raw) && provisionAttempt < 6) {
+            provisionAttempt++
+            await new Promise(function (r) { setTimeout(r, Math.min(3000, 800 * provisionAttempt)) })
+            continue
+          }
+          throw new Error(_friendlyMsg(raw))
+        }
+        var result = await res.json()
+        if (!result.success) {
+          throw new Error(_friendlyMsg(result.error))
+        }
+        return result.data
+      } catch (err) {
+        clearTimeout(timer)
+        if (err.name === 'AbortError') {
+          // Timeout - likely a cold connection. Retry with backoff.
+          if (attempt < 2) {
+            attempt++
+            await new Promise(function (r) { setTimeout(r, 300 * attempt) })
+            continue
+          }
+          throw new Error('The store took too long to respond. Please try again.')
+        }
+        throw err
+      }
+    }
+  }
+}
+
+
+// Auto-initialize
+window.genmb = window.genmb || {};
+const config = {
+  "appId": "VSuwRUGiB84V",
+  "baseUrl": "/api/kv"
+};
+window.genmb.kv = new GenMBKeyValueStore(config);
+})();
+</script>
+    <!-- GenMB Capabilities END -->
+  </head>
+  <body>
+    <div id="root">
+      <main>
+        <h1>Alex Morgan — Product Designer &amp; Frontend Developer</h1>
+        <p>Thoughtful digital products built for clarity, momentum, and measurable impact.</p>
+      </main>
+    </div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
